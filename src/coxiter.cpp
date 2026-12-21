@@ -2346,8 +2346,10 @@ void CoxIter::growthSeries_sequential() {
       // Second step to compute the lcm of the two symbols symbolDenominator
       // and symbol
       for (unsigned int i(1); i <= symbolDenominatorMax; i++) {
+        // symbol has no entries beyond symbolMax
         symbolDenominatorTemp[i] =
-            max(symbol[i], growthSeries_symbolNumerator[i]);
+            i > symbolMax ? growthSeries_symbolNumerator[i]
+                          : max(symbol[i], growthSeries_symbolNumerator[i]);
 
         for (unsigned int j(i > symbolMax ? 1 : symbol[i] + 1);
              j <= growthSeries_symbolNumerator[i]; j++)

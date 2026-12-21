@@ -10,30 +10,32 @@ InstallMethod( CoxIterCompute,
 	"Call CoxIter to perform the computations of the invariants",
 	[ IsCoxIter ],
 	function( ci )
-		local cur_dir, ci_file, ci_stream, ci_output, mat_size, i, line, data, fnum, fden;
+		local ci_file, ci_input, ci_stream, ci_output, row, line, data, fnum, fden;
 	
-		mat_size := Length(ci!.iCoxeterMatrix);
-		cur_dir := DirectoryCurrent();
 		ci_file := Filename(DirectoriesPackagePrograms("coxiter"), "coxiter");
-		ci_stream := InputOutputLocalProcess(cur_dir,ci_file,[]);
 		
 		# -----------------------------------------
 		# Sending information
+		ci_input := "";
+		ci_stream := OutputTextString(ci_input,true);
 		WriteLine(ci_stream,Concatenation("dimension:",String(ci!.iDimension)));
 		WriteLine(ci_stream,"matrix:start");
-		for i in [1..mat_size] do
-			WriteLine(ci_stream,String(ci!.iCoxeterMatrix[i]));
+		for row in ci!.iCoxeterMatrix do
+			# String(row) would print a range as "[ 1 .. 3 ]"
+			WriteLine(ci_stream,JoinStringsWithSeparator(List(row,String),","));
 		od;
 		WriteLine(ci_stream,"matrix:end");
 		WriteLine(ci_stream,"exit");
+		CloseStream(ci_stream);
+		
+		# Not InputOutputLocalProcess: reading from a pseudo terminal may
+		# return half a line.
+		ci_output := "";
+		Process(DirectoryCurrent(),ci_file,InputTextString(ci_input),OutputTextString(ci_output,true),[]);
 		
 		# -----------------------------------------
 		# Reading information
-		while true do
-			line := ReadLine(ci_stream);
-			
-			if line = fail then	break; fi;
-			
+		for line in SplitString(ci_output,"","\n") do
 			data := SplitString( line, ":" );
 			
 			if data[1] = "error" then Error("One error occured: ", data[2] ); return; fi;
@@ -44,10 +46,13 @@ InstallMethod( CoxIterCompute,
 			elif data[1] = "fvector" then SetFVector(ci, EvalString(data[2]));
 			elif data[1] = "fnum" then fnum := Concatenation( "Product( [", data[2], "], i -> CyclotomicPolynomial(Rationals,i) )" );
 			elif data[1] = "fden" then fden := Concatenation( "ValuePol([", data[2], "], X(Rationals))" );
-			elif data[1] = "dimensionguessed" then Print( "Dimension was assumed to be ", data[2] ); 
+			elif data[1] = "dimensionguessed" then Print( "Dimension was assumed to be ", data[2], "\n" ); 
 			fi;
 		od;
-		CloseStream(ci_stream);
+		
+		if not IsBound(fnum) or not IsBound(fden) then
+			Error("Unexpected output of the coxiter program: ", ci_output);
+		fi;
 		
 		SetGrowthSeries(ci, [EvalString(fnum),EvalString(fden)] );
 		
@@ -120,6 +125,14 @@ InstallMethod( CreateCoxIterFromCoxeterMatrix,
 	"Create `CoxIter' from the Coxeter matrix",
 	[ IsMatrix, IsInt ],
 	function( M, Dim )
+		local size, IsWeight;
+
+		size := Length(M);
+		IsWeight := x -> IsInt(x) and 0 <= x and x <= _CoxIter_MAXSIZES[1];
+		if not ForAll(M, row -> Length(row) = size and ForAll(row, IsWeight)) or M <> TransposedMat(M) then
+			Error("The Coxeter matrix must be a symmetric matrix of non-negative integers");
+		fi;
+
 		if Dim < 0 then
 			Dim := 0;
 		fi;
@@ -127,7 +140,7 @@ InstallMethod( CreateCoxIterFromCoxeterMatrix,
 		return Objectify( CoxIterType, rec( iCoxeterMatrix := M, bInvariantsComputed := false, iDimension := Dim, iCofinite := -2, iCocompact := -2, rEulerCharacteristic := 0, iFVector := [] ) );
 	end );
 	
-ExpandSquareMatrix := function( mat, n )
+BindGlobal( "_CoxIter_ExpandSquareMatrix", function( mat, n )
 	local cur_mat_size, r, c;
 	
 	cur_mat_size := Length(mat);
@@ -152,7 +165,7 @@ ExpandSquareMatrix := function( mat, n )
 			fi;
 		od;
 	od;
-end;
+end );
 
 InstallMethod( CreateCoxIterFromCoxeterGraph,	
 	"Create `CoxIter' from the Coxeter graph",
@@ -167,6 +180,10 @@ InstallMethod( CreateCoxIterFromCoxeterGraph,
 		
 		graph_size := Length(G);
 		for i in [1..graph_size] do
+			if not IsList(G[i]) then
+				Error("Ill formed graph");
+			fi;
+
 			temp_size := Length( G[i] );
 			if temp_size = 0 then
 				continue;
@@ -174,15 +191,15 @@ InstallMethod( CreateCoxIterFromCoxeterGraph,
 			
 			starting_vertex := G[i][1];
 			if IsInt(starting_vertex)=false or starting_vertex<=0 or starting_vertex>_CoxIter_MAXSIZES[2] then
-				Error("Incorrect vertex format: ", vertex);
+				Error("Incorrect vertex format: ", starting_vertex);
 			fi;
 			
 			if Length(mat) < starting_vertex then
-				ExpandSquareMatrix( mat, starting_vertex );
+				_CoxIter_ExpandSquareMatrix( mat, starting_vertex );
 			fi;
 			
 			for j in [2..temp_size] do
-				if Length(G[i][j]) > 2 then
+				if not IsList(G[i][j]) or not Length(G[i][j]) in [1,2] then
 					Error("Ill formed graph");
 				fi;
 				
@@ -193,7 +210,7 @@ InstallMethod( CreateCoxIterFromCoxeterGraph,
 				fi;
 				
 				if Length(mat) < vertex then
-					ExpandSquareMatrix( mat, vertex );
+					_CoxIter_ExpandSquareMatrix( mat, vertex );
 				fi;
 				
 				if Length(G[i][j]) > 1 then
