@@ -932,6 +932,9 @@ bool Graph::isSubgraphOf_spherical_spherical(const Graph *grBig) const {
   // ---------------------------------------------------------------------
   // H_3 < H_4
   if (type == 7 && grBig->type == 7) {
+    if (verticesCount == verticesBigCount)
+      return vertices == grBig->vertices;
+
     return (vector<short unsigned int>(grBig->vertices.begin() + 1,
                                        grBig->vertices.begin() + verticesCount +
                                            1) == vertices);
