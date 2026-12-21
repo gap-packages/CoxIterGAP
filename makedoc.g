@@ -15,6 +15,4 @@ AutoDoc(rec(
     maketest := true
 ));
 
-#! @Chapter Test add ch
-
 QUIT;
